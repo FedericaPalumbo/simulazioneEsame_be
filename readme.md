@@ -17,10 +17,17 @@ Server: `http://localhost:3000/api`
 ## API già presenti
 | Metodo | Path | Auth | Note |
 |---|---|---|---|
-| POST | `/register` | no | 201 con l'utente · 400 se validazione fallisce o username già usato |
-| POST | `/login` | no | 200 `{ user, token }` · 400 se credenziali errate |
-| GET | `/users/me` | JWT | utente loggato |
-| GET | `/users?type=student\|teacher` | JWT | 400 se `type` non valido |
+| POST | `/api/utenti/register` | no | 201 con l'utente (il body include `role`: `dipendente` o `referente_academy`) · 400 se validazione fallisce o email già usata |
+| POST | `/api/utenti/login` | no | 200 `{ user, token }` · 400 se credenziali errate |
+| POST | `/api/utenti/logout` | JWT | 204 (il token è stateless: lo elimina il client) |
+| GET | `/api/utenti/me` | JWT | utente loggato |
+| GET | `/api/utenti?type=dipendente\|referente_academy` | JWT, solo `referente_academy` | 403 ai dipendenti · 400 se `type` non valido |
+
+## Dati iniziali
+`npm run seed` cancella gli utenti e crea 2 referenti Academy + 5 dipendenti (password di tutti: `Password1!`).
+
+## Collection (MongoDB)
+`users` (+ `useridentities` con l'hash della password), `corsi` (CorsoAcademy), `assegnazioni` (AssegnazioneCorso: ref a corso e dipendente).
 
 Header per le api protette: `Authorization: Bearer <token>`
 

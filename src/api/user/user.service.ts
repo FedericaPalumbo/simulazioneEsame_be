@@ -30,7 +30,16 @@ export class UserService {
             throw new UserExistsError();
         }
 
-        const newUser = await UserModel.create(user);
+        let newUser;
+        try {
+            newUser = await UserModel.create(user);
+        } catch (err) {
+            // 11000 = violazione dell'indice unique su email (due registrazioni contemporanee)
+            if ((err as { code?: number }).code === 11000) {
+                throw new UserExistsError();
+            }
+            throw err;
+        }
 
         const hashedPassword = await bcrypt.hash(credentials.password, 10);
 

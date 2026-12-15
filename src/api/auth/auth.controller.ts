@@ -2,23 +2,26 @@ import { NextFunction, Request, Response } from "express";
 import { TypedRequest } from "../../lib/typed-request.interface";
 import { RegisterDto } from "./auth.dto";
 import userSrv from '../user/user.service';
-import { omit, pick } from 'lodash';
 import { UserExistsError } from "../../errors/user-exists.error";
 import { WrongCredentialsError } from "../../errors/wrong-credentials.error";
 import passport from "passport";
 import * as jwt from 'jsonwebtoken';
 import { JWT_EXPIRES_IN, JWT_SECRET } from "../../config";
 
-// POST /register -> 201 con l'utente creato, 400 se lo username esiste già
+// POST /utenti/register -> 201 con l'utente creato, 400 se l'email esiste già
 export const register = async (
     req: TypedRequest<RegisterDto>,
     res: Response,
     next: NextFunction) => {
     try {
-        const userData = omit(req.body, 'username', 'password');
-        const credentials = pick(req.body, 'username', 'password');
+        // Campi scelti uno a uno: eventuali campi extra inviati dal client vengono ignorati.
+        // Il ruolo è già stato validato dal DTO (@IsIn(USER_ROLES)).
+        const { email, password, firstName, lastName, role } = req.body;
 
-        const newUser = await userSrv.add(userData, credentials);
+        const newUser = await userSrv.add(
+            { firstName, lastName, email, role },
+            { username: email, password }   // l'email è lo username delle credenziali
+        );
         res.status(201);
         res.json(newUser);
 
@@ -35,7 +38,7 @@ export const register = async (
     }
 }
 
-// POST /login -> 200 { user, token }, 400 se le credenziali sono sbagliate
+// POST /utenti/login -> 200 { user, token }, 400 se le credenziali sono sbagliate
 export const login = async (
     req: Request,
     res: Response,
@@ -60,8 +63,8 @@ export const login = async (
                     return;
                 }
 
-                // genero il token (nel payload c'è user.id, usato da jwt-strategy)
-                const token = jwt.sign(user, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+                // nel token solo l'id: l'utente (e il suo ruolo) viene riletto dal DB a ogni richiesta (jwt-strategy)
+                const token = jwt.sign({ id: user.id }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
                 res.json({
                     user,
                     token
@@ -71,4 +74,11 @@ export const login = async (
     } catch (err) {
         next(err);
     }
+}
+
+// POST /utenti/logout (JWT) -> 204
+// Il token JWT è stateless: non c'è sessione da distruggere sul server, il client elimina il token.
+// L'endpoint esiste perché la traccia prevede il logout tra le api di autenticazione.
+export const logout = async (req: Request, res: Response) => {
+    res.status(204).end();
 }

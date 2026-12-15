@@ -1,35 +1,44 @@
-import { IsEmail, IsIn, IsString, IsUrl, Matches } from "class-validator";
+import { Transform } from "class-transformer";
+import { IsEmail, IsIn, IsNotEmpty, IsString, Matches } from "class-validator";
 import { USER_ROLES, UserRole } from "../user/user.entity";
 
-export class RegisterDto {
-    @IsEmail()
-    username: string;
+// L'email viene normalizzata (trim + minuscolo) PRIMA della validazione: così "Mario@X.it" e "mario@x.it"
+// sono lo stesso utente sia in registrazione sia in login.
+const normalizeEmail = ({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value;
 
-    @Matches(
-        new RegExp('^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z0-9]).{8,}$'),
-        {
-            message: 'password must contain at least 1 uppercase letter, 1 lowercase letter, 1 number and 1 special character.'
-        }
-    )
+const passwordPattern = '^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z0-9]).{8,}$';
+
+export class RegisterDto {
+    @Transform(normalizeEmail)
+    @IsEmail({}, { message: "L'email è obbligatoria e deve avere un formato valido" })
+    email: string;
+
+    @IsNotEmpty({ message: 'La password non può essere vuota' })
+    @Matches(new RegExp(passwordPattern), {
+        message: 'La password deve contenere almeno 8 caratteri, una maiuscola, una minuscola, un numero e un carattere speciale'
+    })
     password: string;
 
-    @IsString()
+    @IsString({ message: 'Il nome è obbligatorio' })
+    @IsNotEmpty({ message: 'Il nome è obbligatorio' })
     firstName: string;
 
-    @IsString()
+    @IsString({ message: 'Il cognome è obbligatorio' })
+    @IsNotEmpty({ message: 'Il cognome è obbligatorio' })
     lastName: string;
 
-    @IsUrl()
-    picture: string;
-
-    @IsIn(USER_ROLES)
+    // ruolo scelto in registrazione: dipendente | referente_academy
+    @IsIn(USER_ROLES, { message: 'Il ruolo deve essere dipendente o referente_academy' })
     role: UserRole;
 }
 
 export class LoginDto {
-    @IsEmail()
-    username: string;
+    @Transform(normalizeEmail)
+    @IsEmail({}, { message: "L'email è obbligatoria e deve avere un formato valido" })
+    email: string;
 
-    @IsString()
+    @IsString({ message: 'La password non può essere vuota' })
+    @IsNotEmpty({ message: 'La password non può essere vuota' })
     password: string;
 }

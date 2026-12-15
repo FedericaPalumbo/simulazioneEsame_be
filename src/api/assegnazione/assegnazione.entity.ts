@@ -1,0 +1,20 @@
+import { Types } from "mongoose";
+import { Corso } from "../corso/corso.entity";
+import { User } from "../user/user.entity";
+
+// Stati salvati nel DB. "Scaduto" NON è uno stato salvato: è derivato
+// (stato 'assegnato' + dataScadenza passata) ed esposto dal virtual `scaduta`.
+export const ASSEGNAZIONE_STATI = ['assegnato', 'completato', 'annullato'] as const;
+export type AssegnazioneStato = typeof ASSEGNAZIONE_STATI[number];
+
+// Tabella AssegnazioneCorso: collega un corso a un dipendente.
+export type Assegnazione = {
+    id: string;
+    corso: Types.ObjectId | Corso;        // ref CorsoAcademy (oggetto dopo .populate('corso'))
+    dipendente: Types.ObjectId | User;    // ref User, ruolo 'dipendente' (oggetto dopo .populate('dipendente'))
+    dataAssegnazione: Date;
+    dataScadenza: Date;
+    stato: AssegnazioneStato;
+    dataCompletamento?: Date;             // presente solo se stato === 'completato'
+    scaduta: boolean;                     // virtual
+}
