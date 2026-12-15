@@ -1,7 +1,7 @@
 # Simulazione Esame – Backend
 
 Base di partenza (Express 5 + TypeScript + MongoDB/Mongoose) costruita sulla struttura di `EsameJavaScript_BE`.
-Contiene già: registrazione, login con JWT, utenti, validazione, gestione errori, middleware di ruolo.
+Contiene: registrazione, login con JWT, utenti, validazione, gestione errori, middleware di ruolo, catalogo corsi, assegnazioni ai dipendenti e statistiche per i referenti Academy.
 
 ## Avvio
 ```bash
@@ -14,7 +14,13 @@ npm run build    # compila in dist/
 Config in `src/config.ts` (PORT, MONGO_URI, JWT_SECRET, sovrascrivibili da variabili d'ambiente).
 Server: `http://localhost:3000/api`
 
-## API già presenti
+## Documentazione e prova delle api
+Con il server avviato apri **http://localhost:3000/api-docs** (Swagger UI, legge `academy-def.yaml`; serve internet per caricare la grafica da CDN).
+Fai `POST /utenti/login`, copia il `token`, premi **Authorize** e incollalo. La stessa specifica si può importare in Postman (Import → File → `academy-def.yaml`).
+
+## API
+Tutte sotto `/api`, tutte protette da JWT tranne `register` e `login`.
+
 | Metodo | Path | Auth | Note |
 |---|---|---|---|
 | POST | `/api/utenti/register` | no | 201 con l'utente (il body include `role`: `dipendente` o `referente_academy`) · 400 se validazione fallisce o email già usata |
@@ -22,9 +28,36 @@ Server: `http://localhost:3000/api`
 | POST | `/api/utenti/logout` | JWT | 204 (il token è stateless: lo elimina il client) |
 | GET | `/api/utenti/me` | JWT | utente loggato |
 | GET | `/api/utenti?type=dipendente\|referente_academy` | JWT, solo `referente_academy` | 403 ai dipendenti · 400 se `type` non valido |
+| GET | `/api/corsi?categoria=&attivo=` | solo referente | catalogo completo (anche corsi creati da altri) |
+| GET | `/api/corsi/categorie` | solo referente | elenco categorie, per i filtri |
+| GET | `/api/corsi/:id` | solo referente | 404 se non esiste |
+| POST | `/api/corsi` | solo referente | 201 · 400 se titolo/categoria mancanti o durata <= 0 |
+| PUT | `/api/corsi/:id` | solo referente | qualsiasi referente può modificare qualsiasi corso |
+| PUT | `/api/corsi/:id/disattiva` | solo referente | il corso non è più assegnabile, le assegnazioni restano |
+| DELETE | `/api/corsi/:id` | solo referente | 204 · 400 se il corso ha assegnazioni collegate |
+| GET | `/api/assegnazioni-corsi?stato=&categoria=&corso=&dipendente=&scadenzaDal=&scadenzaAl=` | JWT | dipendente: solo le proprie · referente: tutte (filtro `dipendente` solo per lui) |
+| GET | `/api/assegnazioni-corsi/:id` | JWT | un dipendente riceve 404 sulle assegnazioni degli altri |
+| POST | `/api/assegnazioni-corsi` | solo referente | 201 · 400 se corso non attivo, scadenza < assegnazione, duplicato attivo, utente non dipendente |
+| PUT | `/api/assegnazioni-corsi/:id` | solo referente | modifica le date (solo se ancora in corso) |
+| PUT | `/api/assegnazioni-corsi/:id/completa` | solo dipendente | solo le proprie · 400 se già completata/annullata |
+| PUT | `/api/assegnazioni-corsi/:id/annulla` | solo referente | 400 se già completata/annullata |
+| DELETE | `/api/assegnazioni-corsi/:id` | solo referente | come `annulla` ma risponde 204 (cancellazione logica) |
+| GET | `/api/statistiche/academy?mese=&meseDal=&meseAl=&categoria=&dipendente=` | solo referente | righe `{ mese, categoria, numeroAssegnazioni, numeroCompletamenti, percentualeCompletamento }` |
 
 ## Dati iniziali
-`npm run seed` cancella gli utenti e crea 2 referenti Academy + 5 dipendenti (password di tutti: `Password1!`).
+`npm run seed` **cancella utenti, corsi e assegnazioni** e li ricrea: 2 referenti Academy, 5 dipendenti, 13 corsi (2 non attivi, 2 senza assegnazioni) e 40 assegnazioni in tutti gli stati su 6 mesi (le date sono relative a oggi).
+Email = `nomecognome@gmail.com`, password di tutti: `Password123!`
+
+| Ruolo | Email |
+|---|---|
+| referente Academy | `giuliabianchi@gmail.com`, `marcoferri@gmail.com` |
+| dipendente | `lucarossi@gmail.com`, `saraconti@gmail.com`, `paologreco@gmail.com`, `elenamoretti@gmail.com`, `daviderusso@gmail.com` |
+
+## Regole implementate
+- Stati: `assegnato`, `completato`, `annullato` sono salvati; `scaduto` è derivato (assegnato + scadenza passata) e nel JSON `stato` lo mostra già come `scaduto`. La scadenza vale fino a fine giornata.
+- Un dipendente non vede né completa le assegnazioni degli altri (404). Catalogo, assegnazione, modifica/annullo e statistiche solo ai referenti (403 agli altri), controllati nel router lato server.
+- Un corso con assegnazioni non si elimina; un corso non attivo non si assegna; lo stesso corso non si assegna due volte allo stesso dipendente finché è in corso.
+- Statistiche: il mese è quello di assegnazione, le assegnazioni annullate non contano.
 
 ## Collection (MongoDB)
 `users` (+ `useridentities` con l'hash della password), `corsi` (CorsoAcademy), `assegnazioni` (AssegnazioneCorso: ref a corso e dipendente).
@@ -40,12 +73,19 @@ src/
 ├── api/
 │   ├── routes.ts               qui si montano i router di ogni risorsa
 │   ├── auth/                   register + login (controller, dto, router)
-│   └── user/                   entity, model, dto, service, controller, router
+│   ├── user/                   entity, model, dto, service, controller, router
+│   ├── corso/                  catalogo corsi (entity, model, dto, service, controller, router)
+│   ├── assegnazione/           assegnazioni ai dipendenti (idem)
+│   ├── statistiche/            riepilogo per mese e categoria (aggregation)
+│   └── docs/                   pagina Swagger UI (montata su /api-docs, fuori da /api)
 ├── errors/
 │   ├── index.ts                lista degli handler (l'ordine conta)
 │   ├── validation-error.ts     400 · handler
 │   ├── not-found.error.ts      404 · handler
 │   ├── unauthorized.error.ts   401 · handler
+│   ├── forbidden.error.ts      403 · handler
+│   ├── business-rule.error.ts  400 · regole funzionali violate (messaggio leggibile dal front)
+│   ├── mongoose.error.ts       400 · rete di sicurezza per vincoli dello schema / id non validi
 │   ├── generic.ts              500 · handler
 │   ├── user-exists.error.ts    senza handler: lo gestisce auth.controller (400)
 │   └── wrong-credentials.error.ts  senza handler: lo gestisce auth.controller (400)

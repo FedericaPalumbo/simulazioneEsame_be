@@ -1,4 +1,4 @@
-import { model, Schema } from "mongoose";
+import { HydratedDocument, model, Schema } from "mongoose";
 import { Assegnazione, ASSEGNAZIONE_STATI } from "./assegnazione.entity";
 
 const assegnazioneSchema = new Schema<Assegnazione>({
@@ -19,7 +19,13 @@ const assegnazioneSchema = new Schema<Assegnazione>({
     dataCompletamento: {
         type: Date,
         // obbligatoria solo quando il corso è completato
-        required: function (this: any) { return this.stato === 'completato'; }
+        required: function (this: any) { return this.stato === 'completato'; },
+        validate: {
+            validator: function (this: any, value?: Date) {
+                return !value || value >= this.dataAssegnazione;
+            },
+            message: 'La data di completamento non può essere precedente alla data di assegnazione'
+        }
     }
 });
 
@@ -37,11 +43,16 @@ assegnazioneSchema.index(
 // per "i miei corsi filtrati per stato" e per le scadenze
 assegnazioneSchema.index({ dipendente: 1, stato: 1, dataScadenza: 1 });
 
+// Nel JSON `stato` è lo stato "effettivo" (assegnato | completato | scaduto | annullato):
+// se è da completare e la scadenza è passata si legge 'scaduto'. Nel DB resta 'assegnato'.
 assegnazioneSchema.set('toJSON', {
     virtuals: true,
     transform: (_, ret: any) => {
         delete ret._id;
         delete ret.__v;
+        if (ret.scaduta) {
+            ret.stato = 'scaduto';
+        }
         return ret;
     }
 });
@@ -54,5 +65,7 @@ assegnazioneSchema.set('toObject', {
         return ret;
     }
 });
+
+export type AssegnazioneDocument = HydratedDocument<Assegnazione>;
 
 export const AssegnazioneModel = model<Assegnazione>('Assegnazione', assegnazioneSchema, 'assegnazioni');

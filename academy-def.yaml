@@ -1,0 +1,544 @@
+openapi: 3.0.3
+info:
+  title: Academy - piattaforma interna per la formazione
+  description: |-
+    Api per gestire corsi interni, assegnazioni ai dipendenti e statistiche.
+
+    **Come provarle:** fai `POST /utenti/login` (es. `giuliabianchi@gmail.com` / `Password123!`),
+    copia il `token` della risposta, premi **Authorize** e incollalo.
+
+    Utenti di test (password `Password123!`):
+    - referenti Academy: `giuliabianchi@gmail.com`, `marcoferri@gmail.com`
+    - dipendenti: `lucarossi@gmail.com`, `saraconti@gmail.com`, `paologreco@gmail.com`, `elenamoretti@gmail.com`, `daviderusso@gmail.com`
+
+    **Stati dell'assegnazione:** assegnato, completato, scaduto, annullato. *Scaduto* non è salvato nel DB:
+    è un'assegnazione "assegnato" con scadenza passata (nel JSON `stato` vale già `scaduto` e `scaduta` è `true`).
+  version: '1'
+servers:
+  - url: http://localhost:3000/api
+tags:
+  - name: utenti
+  - name: corsi
+  - name: assegnazioni-corsi
+  - name: statistiche
+paths:
+  /utenti/register:
+    post:
+      tags: [utenti]
+      summary: Registrazione
+      description: Pubblica. Crea un utente (ruolo `dipendente` o `referente_academy`). Email obbligatoria e univoca, password non vuota (min 8 caratteri con maiuscola, minuscola, numero e carattere speciale).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Register'
+      responses:
+        '201':
+          description: Utente creato
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Utente'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /utenti/login:
+    post:
+      tags: [utenti]
+      summary: Login
+      description: Pubblica. Restituisce l'utente e il token JWT da inviare come `Authorization Bearer`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, example: giuliabianchi@gmail.com }
+                password: { type: string, example: Password123! }
+      responses:
+        '200':
+          description: Login riuscito
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: '#/components/schemas/Utente' }
+                  token: { type: string }
+        '400':
+          description: Credenziali errate (o campi mancanti)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /utenti/logout:
+    post:
+      tags: [utenti]
+      summary: Logout
+      description: Il token è stateless, il client lo elimina. Risponde 204.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { description: Ok }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /utenti/me:
+    get:
+      tags: [utenti]
+      summary: Utente loggato
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Utente' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /utenti:
+    get:
+      tags: [utenti]
+      summary: Elenco utenti (es. i dipendenti a cui assegnare i corsi)
+      description: SOLO referenti Academy.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: type
+          in: query
+          schema: { type: string, enum: [dipendente, referente_academy] }
+      responses:
+        '200':
+          description: Ok
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Utente' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /corsi:
+    get:
+      tags: [corsi]
+      summary: Catalogo corsi
+      description: SOLO referenti Academy. Torna TUTTI i corsi, anche quelli creati da altri referenti.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: categoria
+          in: query
+          description: Uguaglianza esatta, senza distinguere maiuscole/minuscole
+          schema: { type: string }
+        - name: attivo
+          in: query
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: Ok
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Corso' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [corsi]
+      summary: Creazione di un corso
+      description: SOLO referenti Academy. Titolo e categoria obbligatori, durata > 0. Il corso nasce attivo (salvo `attivo:false`).
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CorsoInput' }
+      responses:
+        '201':
+          description: Corso creato
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Corso' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /corsi/categorie:
+    get:
+      tags: [corsi]
+      summary: Categorie presenti nel catalogo (per i menu dei filtri)
+      description: SOLO referenti Academy.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Ok
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: string }
+                example: [Compliance, Informatica, Sicurezza]
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /corsi/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [corsi]
+      summary: Dettaglio di un corso
+      description: SOLO referenti Academy.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Corso' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [corsi]
+      summary: Modifica di un corso
+      description: SOLO referenti Academy, anche su corsi creati da altri. Con `attivo` si può anche riattivare un corso.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CorsoInput' }
+      responses:
+        '200':
+          description: Corso aggiornato
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Corso' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [corsi]
+      summary: Eliminazione di un corso
+      description: 'SOLO referenti Academy. Un corso con assegnazioni collegate (di qualsiasi stato) NON si elimina (400): si può disattivare.'
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { description: Eliminato }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /corsi/{id}/disattiva:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    put:
+      tags: [corsi]
+      summary: Disattivazione di un corso
+      description: SOLO referenti Academy. Il corso non si può più assegnare; le assegnazioni già fatte restano.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Corso disattivato
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Corso' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /assegnazioni-corsi:
+    get:
+      tags: [assegnazioni-corsi]
+      summary: Elenco delle assegnazioni
+      description: |-
+        DIPENDENTE: solo le proprie assegnazioni (il filtro `dipendente` viene ignorato).
+        REFERENTE: tutte le assegnazioni, filtrabili anche per dipendente.
+        Ordinate per scadenza crescente.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: stato
+          in: query
+          description: |-
+            `assegnato` = da completare e non scaduto · `scaduto` = da completare con scadenza passata ·
+            `completato` · `annullato` · `da_completare` = assegnato + scaduto ("non ancora completati")
+          schema: { type: string, enum: [assegnato, scaduto, completato, annullato, da_completare] }
+        - name: categoria
+          in: query
+          description: Categoria del corso
+          schema: { type: string }
+        - name: corso
+          in: query
+          description: Id del corso
+          schema: { type: string }
+        - name: dipendente
+          in: query
+          description: Id del dipendente (solo referenti)
+          schema: { type: string }
+        - name: scadenzaDal
+          in: query
+          description: Scadenza dal giorno indicato (incluso)
+          schema: { type: string, format: date, example: '2026-12-01' }
+        - name: scadenzaAl
+          in: query
+          description: Scadenza fino al giorno indicato (incluso)
+          schema: { type: string, format: date, example: '2026-12-31' }
+      responses:
+        '200':
+          description: Ok
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Assegnazione' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [assegnazioni-corsi]
+      summary: Assegnazione di un corso a un dipendente
+      description: |-
+        SOLO referenti Academy. Regole: il corso deve esistere ed essere ATTIVO; l'utente deve essere un dipendente;
+        la scadenza non può precedere la data di assegnazione (che non può essere futura, default = adesso);
+        lo stesso corso non si può assegnare due volte allo stesso dipendente finché non è completato o annullato.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NuovaAssegnazione' }
+      responses:
+        '201':
+          description: Assegnazione creata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Assegnazione' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /assegnazioni-corsi/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [assegnazioni-corsi]
+      summary: Dettaglio di un'assegnazione
+      description: Un dipendente riceve 404 se l'assegnazione è di un altro dipendente.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Assegnazione' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [assegnazioni-corsi]
+      summary: Modifica di un'assegnazione (date)
+      description: "SOLO referenti Academy. Solo se l'assegnazione è ancora in corso (anche se scaduta: si può spostare la scadenza). Corso e dipendente non si cambiano."
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ModificaAssegnazione' }
+      responses:
+        '200':
+          description: Assegnazione aggiornata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Assegnazione' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [assegnazioni-corsi]
+      summary: Annullamento di un'assegnazione (204)
+      description: SOLO referenti Academy. Come `PUT /{id}/annulla` ma senza corpo nella risposta. È una cancellazione logica (l'assegnazione resta con stato `annullato`).
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { description: Annullata }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /assegnazioni-corsi/{id}/completa:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    put:
+      tags: [assegnazioni-corsi]
+      summary: Il dipendente segna come completato un corso
+      description: SOLO dipendenti, e solo sulle proprie assegnazioni (404 su quelle degli altri). 400 se già completata o annullata. Si può completare anche dopo la scadenza. Imposta `dataCompletamento` a adesso.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Assegnazione completata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Assegnazione' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /assegnazioni-corsi/{id}/annulla:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    put:
+      tags: [assegnazioni-corsi]
+      summary: Annullamento di un'assegnazione
+      description: SOLO referenti Academy. 400 se è già completata o già annullata.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Assegnazione annullata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Assegnazione' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /statistiche/academy:
+    get:
+      tags: [statistiche]
+      summary: Riepilogo della formazione per mese e categoria
+      description: |-
+        SOLO referenti Academy. Il mese è quello della data di assegnazione; le assegnazioni annullate non contano.
+        Periodo: `mese` (un mese) oppure `meseDal`/`meseAl` (intervallo, estremi inclusi). Se c'è `mese` gli altri due sono ignorati.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: mese
+          in: query
+          schema: { type: string, example: '2026-05', pattern: '^\d{4}-(0[1-9]|1[0-2])$' }
+        - name: meseDal
+          in: query
+          schema: { type: string, example: '2026-01', pattern: '^\d{4}-(0[1-9]|1[0-2])$' }
+        - name: meseAl
+          in: query
+          schema: { type: string, example: '2026-06', pattern: '^\d{4}-(0[1-9]|1[0-2])$' }
+        - name: categoria
+          in: query
+          schema: { type: string, example: Sicurezza }
+        - name: dipendente
+          in: query
+          description: Id del dipendente
+          schema: { type: string }
+      responses:
+        '200':
+          description: Una riga per ogni coppia mese + categoria, ordinate per mese e categoria
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/StatisticaAcademy' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, example: 6b2125714288c72c9cf31f87 }
+  responses:
+    BadRequest:
+      description: Validazione fallita o regola funzionale violata (es. corso non attivo, corso con assegnazioni, assegnazione già completata)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Token mancante o non valido
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Operazione non consentita al ruolo dell'utente
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Risorsa inesistente (o, per un dipendente, non sua)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: { type: string, example: BusinessRule }
+        message: { type: string }
+    Register:
+      type: object
+      required: [email, password, firstName, lastName, role]
+      properties:
+        email: { type: string, example: nuovo.utente@gmail.com }
+        password: { type: string, example: Password123! }
+        firstName: { type: string }
+        lastName: { type: string }
+        role: { type: string, enum: [dipendente, referente_academy] }
+    Utente:
+      type: object
+      properties:
+        id: { type: string }
+        firstName: { type: string }
+        lastName: { type: string }
+        fullName: { type: string }
+        email: { type: string }
+        role: { type: string, enum: [dipendente, referente_academy] }
+    CorsoInput:
+      type: object
+      required: [titolo, categoria, durataOre]
+      properties:
+        titolo: { type: string, example: Sicurezza informatica }
+        descrizione: { type: string }
+        categoria: { type: string, example: Informatica }
+        durataOre: { type: number, minimum: 0, exclusiveMinimum: true, example: 4 }
+        obbligatorio: { type: boolean, default: false }
+        attivo: { type: boolean, default: true }
+    Corso:
+      type: object
+      properties:
+        id: { type: string }
+        titolo: { type: string }
+        descrizione: { type: string }
+        categoria: { type: string }
+        durataOre: { type: number }
+        obbligatorio: { type: boolean }
+        attivo: { type: boolean }
+        createdBy: { $ref: '#/components/schemas/Utente' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    NuovaAssegnazione:
+      type: object
+      required: [corso, dipendente, dataScadenza]
+      properties:
+        corso: { type: string, description: 'Id del corso (deve essere attivo)' }
+        dipendente: { type: string, description: Id di un utente con ruolo dipendente }
+        dataAssegnazione: { type: string, format: date, description: 'Facoltativa, non futura. Default: adesso' }
+        dataScadenza: { type: string, format: date, example: '2027-03-31' }
+    ModificaAssegnazione:
+      type: object
+      required: [dataScadenza]
+      properties:
+        dataAssegnazione: { type: string, format: date }
+        dataScadenza: { type: string, format: date, example: '2027-04-30' }
+    Assegnazione:
+      type: object
+      properties:
+        id: { type: string }
+        corso: { $ref: '#/components/schemas/Corso' }
+        dipendente: { $ref: '#/components/schemas/Utente' }
+        dataAssegnazione: { type: string, format: date-time }
+        dataScadenza: { type: string, format: date-time }
+        stato: { type: string, enum: [assegnato, completato, scaduto, annullato] }
+        dataCompletamento: { type: string, format: date-time, description: 'Presente solo se completata' }
+        scaduta: { type: boolean, description: 'true se è da completare e la scadenza è passata' }
+    StatisticaAcademy:
+      type: object
+      properties:
+        mese: { type: string, example: '2026-05' }
+        categoria: { type: string, example: Sicurezza }
+        numeroAssegnazioni: { type: integer }
+        numeroCompletamenti: { type: integer }
+        percentualeCompletamento: { type: number, example: 75 }
